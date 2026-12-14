@@ -50,8 +50,11 @@ function getModules($client): array
     return $modules;
 }
 
-function getClassByNbCommitsAhead(int $nbCommitsAhead): string
+function getClassByNbCommitsAhead(?int $nbCommitsAhead): string
 {
+    if ($nbCommitsAhead === null) {
+        return 'table-default';
+    }
     switch ($nbCommitsAhead) {
         case ($nbCommitsAhead == 0):
             $trClass = 'success';
@@ -134,8 +137,12 @@ foreach ($modulesToProcess as $k => $moduleName) {
     // Last release date
     $lastReleaseDate = (!empty($data['latestRelease']) ? $data['latestRelease']['date'] : 'NA');
 
-    // Needs release?
-    $needsRelease = ($data['ahead'] > 0 ? 'YES' : 'NO');
+    // Needs release? Commits on the default branch since the tag of the last release
+    if ($data['ahead'] === null) {
+        $needsRelease = 'NA';
+    } else {
+        $needsRelease = ($data['ahead'] > 0 ? 'YES' : 'NO');
+    }
 
     // Next release information
     $nextReleaseInformation = [];
@@ -232,12 +239,12 @@ foreach ($modulesToProcess as $k => $moduleName) {
             <th scope="row">'.$i.'</th>
             <td><a href="https://github.com/prestashop/' . $moduleName . '">' . $moduleName . '</a></td>
             <td>' . $needsRelease . '</td>
-            <td>' . $data['ahead'] . '</td>
+            <td>' . ($data['ahead'] ?? 'NA') . '</td>
             <td>' . $lastReleaseDate . '</td>
             <td>' . implode('<br/>', $lastReleaseInformation) . '</td>
             <td>' . implode('<br/>', $nextReleaseInformation) . '</td>
         </tr>',
-        'ahead' => $data['ahead'],
+        'ahead' => $data['ahead'] ?? -1,
     ];
 
     uasort($tableRows, function ($a, $b) {
