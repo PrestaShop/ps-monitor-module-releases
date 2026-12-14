@@ -47,7 +47,7 @@
             <th scope="col">#</th>
             <th scope="col">Module name</th>
             <th scope="col">Need release?</th>
-            <th scope="col">Commits ahead</th>
+            <th scope="col">Commits since last release</th>
             <th scope="col">Last release</th>
             <th scope="col">Last release information</th>
             <th scope="col">Next release information</th>

@@ -123,41 +123,44 @@ class BranchManager
             }
         }
 
-        // Get branch data, we need to know how many commits it's ahead etc.
-        $references = $this->client->api('gitData')->references()->branches('prestashop', $repositoryName);
+        // The next release is prepared on the default branch (dev for most modules)
+        $repository = $this->client->api('repo')->show('prestashop', $repositoryName);
+        $defaultBranch = $repository['default_branch'];
 
-        $devBranchData = $masterBranchData = [];
-        foreach ($references as $branchID => $branchData) {
-            $branchName = $branchData['ref'];
-
-            if ($branchName === 'refs/heads/dev') {
-                $devBranchData = $branchData;
-            }
-            if ($branchName === 'refs/heads/develop') {
-                $devBranchData = $branchData;
-            }
-            if ($branchName === 'refs/heads/master') {
-                $masterBranchData = $branchData;
-                $usedBranch = 'master';
-            }
-            if ($branchName === 'refs/heads/main') {
-                $masterBranchData = $branchData;
-                $usedBranch = 'main';
+        // Commits since the last release: the default branch compared with the tag of the latest release.
+        // Modules are released from a tag, they no longer keep a master branch in sync with the releases.
+        $ahead = $behind = null;
+        if (!empty($latestRelease)) {
+            try {
+                $comparison = $this->client->api('repo')->commits()->compare(
+                    'prestashop',
+                    $repositoryName,
+                    $latestRelease['tag'],
+                    $defaultBranch
+                );
+                $ahead = $comparison['ahead_by'];
+                $behind = $comparison['behind_by'];
+            } catch (Exception $e) {
             }
         }
 
-        $devLastCommitSha = $devBranchData['object']['sha'];
-        $masterLastCommitSha = $masterBranchData['object']['sha'];
-
-        $comparison = $this->client->api('repo')->commits()->compare(
-            'prestashop',
-            $repositoryName,
-            $masterLastCommitSha,
-            $devLastCommitSha
-        );
+        // Release pull requests target master (or main) on modules that still have this branch
+        $releaseBranch = null;
+        $references = $this->client->api('gitData')->references()->branches('prestashop', $repositoryName);
+        foreach ($references as $branchData) {
+            if ($branchData['ref'] === 'refs/heads/master') {
+                $releaseBranch = 'master';
+            }
+            if ($branchData['ref'] === 'refs/heads/main' && $defaultBranch !== 'main') {
+                $releaseBranch = 'main';
+            }
+        }
 
         // Get next release PR information
-        $openPullRequests = $this->client->api('pull_request')->all('prestashop', $repositoryName, array('state' => 'open', 'base' => $usedBranch));
+        $openPullRequests = [];
+        if ($releaseBranch !== null) {
+            $openPullRequests = $this->client->api('pull_request')->all('prestashop', $repositoryName, array('state' => 'open', 'base' => $releaseBranch));
+        }
         if (!empty($openPullRequests)) {
             // QA assigned
             $assignee = isset($openPullRequests[0]['assignee']['login']) ? $openPullRequests[0]['assignee']['login'] : '';
@@ -182,19 +185,20 @@ class BranchManager
         }
 
         return [
-            'behind' => $comparison['behind_by'],
-            'ahead' => $comparison['ahead_by'],
+            // null when the module has no release, or when its tag cannot be compared
+            'behind' => $behind,
+            'ahead' => $ahead,
             'latestRelease' => $latestRelease,
             'pullRequest' => $openPullRequest,
             'milestoneInformation' => $milestoneInformation,
-            'moduleFileVersion' => $this->getModuleFileVersion($repositoryName),
-            'configFileVersion' => $this->getConfigFileVersion($repositoryName),
+            'moduleFileVersion' => $this->getModuleFileVersion($repositoryName, $defaultBranch),
+            'configFileVersion' => $this->getConfigFileVersion($repositoryName, $defaultBranch),
         ];
     }
 
-    public function getModuleFileVersion($repositoryName)
+    public function getModuleFileVersion($repositoryName, $branch = 'dev')
     {
-        $data = @file_get_contents('https://raw.githubusercontent.com/PrestaShop/' . $repositoryName . '/dev/' . $repositoryName . '.php');
+        $data = @file_get_contents('https://raw.githubusercontent.com/PrestaShop/' . $repositoryName . '/' . $branch . '/' . $repositoryName . '.php');
         if (empty($data)) {
             return null;
         }
@@ -209,9 +213,9 @@ class BranchManager
         return $data;
     }
 
-    public function getConfigFileVersion($repositoryName)
+    public function getConfigFileVersion($repositoryName, $branch = 'dev')
     {
-        $data = @file_get_contents('https://raw.githubusercontent.com/PrestaShop/' . $repositoryName . '/dev/config.xml');
+        $data = @file_get_contents('https://raw.githubusercontent.com/PrestaShop/' . $repositoryName . '/' . $branch . '/config.xml');
         if (empty($data)) {
             return null;
         }
